@@ -231,12 +231,13 @@ function build()
 
 	-- ===== 悬浮胶囊（独立于窗口，可单独拖动）=====
 	local _pp = viewport()
-	local pillInit = Saved.pill and UDim2.fromOffset(Saved.pill.fx * _pp.X, Saved.pill.fy * _pp.Y) or UDim2.fromOffset((_pp.X - 150) / 2, 12)
-	local Pill = new("Frame", { Parent = Screen, Size = UDim2.fromOffset(150, 50), Position = pillInit, AnchorPoint = Vector2.new(0, 0), BackgroundColor3 = Theme.window, BorderSizePixel = 0, ZIndex = 30 })
+	local PW, PH = 108, 36
+	local pillInit = Saved.pill and UDim2.fromOffset(Saved.pill.fx * _pp.X, Saved.pill.fy * _pp.Y) or UDim2.fromOffset((_pp.X - PW) / 2, 12)
+	local Pill = new("Frame", { Parent = Screen, Size = UDim2.fromOffset(PW, PH), Position = pillInit, AnchorPoint = Vector2.new(0, 0), BackgroundColor3 = Theme.window, BorderSizePixel = 0, ZIndex = 30 })
 	corner(Pill, UDim.new(0.5, 0)); stroke(Pill, Theme.stroke)
 	grad(Pill, Theme.cardHi, Theme.bezel, 90)
 	local pillBtn = new("TextButton", { Parent = Pill, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", AutoButtonColor = false })
-	local pillText = new("TextLabel", { Parent = Pill, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Font = GB, Text = Config.Brand, TextSize = 22, TextColor3 = Color3.new(1, 1, 1) })
+	local pillText = new("TextLabel", { Parent = Pill, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Font = GB, Text = Config.Brand, TextSize = 16, TextColor3 = Color3.new(1, 1, 1) })
 	grad(pillText, Color3.fromRGB(120, 200, 255), Color3.fromRGB(255, 120, 180), 0)
 
 	-- ===== 主窗口 =====
