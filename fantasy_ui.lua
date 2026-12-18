@@ -434,24 +434,41 @@ function build()
 	end
 	local function addSlider(name, text, minv, maxv, default, cb)
 		local page = pageByName[name]; if not page then return end
-		local row = new("Frame", { Parent = page, Size = UDim2.new(1, -4, 0, 48), BackgroundColor3 = Theme.card, BorderSizePixel = 0, LayoutOrder = order(page) }); corner(row, 8)
-		new("TextLabel", { Parent = row, BackgroundTransparency = 1, Position = UDim2.fromOffset(12, 6), Size = UDim2.new(1, -90, 0, 16), Font = GM, Text = text, TextSize = 13, TextColor3 = Theme.text, TextXAlignment = Enum.TextXAlignment.Left })
-		local val = new("TextLabel", { Parent = row, BackgroundTransparency = 1, Position = UDim2.new(1, -78, 0, 6), Size = UDim2.new(0, 66, 0, 16), Font = GM, Text = string.format("%.2f", default), TextSize = 13, TextColor3 = Theme.sub, TextXAlignment = Enum.TextXAlignment.Right })
-		local tr = new("Frame", { Parent = row, Size = UDim2.new(1, -24, 0, 5), Position = UDim2.new(0, 12, 1, -16), BackgroundColor3 = Theme.bezel, BorderSizePixel = 0, Active = true }); corner(tr, 3)
+		local row = new("Frame", { Parent = page, Size = UDim2.new(1, -4, 0, 50), BackgroundColor3 = Theme.card, BorderSizePixel = 0, LayoutOrder = order(page) }); corner(row, 8)
+		new("TextLabel", { Parent = row, BackgroundTransparency = 1, Position = UDim2.fromOffset(12, 7), Size = UDim2.new(1, -90, 0, 16), Font = GM, Text = text, TextSize = 13, TextColor3 = Theme.text, TextXAlignment = Enum.TextXAlignment.Left })
+		local val = new("TextLabel", { Parent = row, BackgroundTransparency = 1, Position = UDim2.new(1, -78, 0, 7), Size = UDim2.new(0, 66, 0, 16), Font = GM, Text = string.format("%.2f", default), TextSize = 13, TextColor3 = Theme.sub, TextXAlignment = Enum.TextXAlignment.Right })
+		local tr = new("Frame", { Parent = row, Size = UDim2.new(1, -28, 0, 6), Position = UDim2.new(0, 14, 1, -18), BackgroundColor3 = Theme.bezel, BorderSizePixel = 0, ZIndex = 2 }); corner(tr, 3)
 		local fill = new("Frame", { Parent = tr, Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = Theme.accent, BorderSizePixel = 0 }); corner(fill, 3)
+		local knob = new("Frame", { Parent = tr, Size = UDim2.fromOffset(16, 16), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 0, 0.5, 0), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ZIndex = 3 })
+		corner(knob, UDim.new(1, 0)); stroke(knob, Theme.accent, 2)
+		-- 大命中区（透明，覆盖轨道上下，手指好按）
+		local hit = new("TextButton", { Parent = row, Size = UDim2.new(1, -8, 0, 34), Position = UDim2.new(0, 4, 1, -32), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 4 })
 		local v0 = default
 		local function setV(v, fire)
 			v0 = math.clamp(v, minv, maxv)
-			fill.Size = UDim2.new((v0 - minv) / (maxv - minv), 0, 1, 0)
+			local a = (v0 - minv) / (maxv - minv)
+			fill.Size = UDim2.new(a, 0, 1, 0)
+			knob.Position = UDim2.new(a, 0, 0.5, 0)
 			val.Text = string.format("%.2f", v0)
 			if fire and cb then cb(v0) end
 		end
 		setV(default, false)
 		local sliding = false
-		local function fromX(px) local a = math.clamp((px - tr.AbsolutePosition.X) / math.max(1, tr.AbsoluteSize.X), 0, 1); setV(minv + a * (maxv - minv), true) end
-		track(tr.InputBegan:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then sliding = true; fromX(i.Position.X) end end))
-		track(UIS.InputChanged:Connect(function(i) if sliding and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then fromX(i.Position.X) end end))
-		track(UIS.InputEnded:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then sliding = false end end))
+		local function fromX(px)
+			local a = math.clamp((px - tr.AbsolutePosition.X) / math.max(1, tr.AbsoluteSize.X), 0, 1)
+			setV(minv + a * (maxv - minv), true)
+		end
+		track(hit.InputBegan:Connect(function(i)
+			if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+				sliding = true; fromX(i.Position.X)
+			end
+		end))
+		track(UIS.InputChanged:Connect(function(i)
+			if sliding and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then fromX(i.Position.X) end
+		end))
+		track(UIS.InputEnded:Connect(function(i)
+			if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then sliding = false end
+		end))
 		return { Set = function(v) setV(v, true) end, Get = function() return v0 end }
 	end
 	local function addDropdown(name, text, options, default, cb)
@@ -591,17 +608,22 @@ function build()
 		return function(v) state = v; render(true) end
 	end
 	local function makeSliderRow(label, minv, maxv, default, cb)
-		local row = new("Frame", { Parent = setList, Size = UDim2.new(1, -6, 0, 46), BackgroundColor3 = Theme.card, BorderSizePixel = 0 })
+		local row = new("Frame", { Parent = setList, Size = UDim2.new(1, -6, 0, 50), BackgroundColor3 = Theme.card, BorderSizePixel = 0 })
 		corner(row, 8)
-		new("TextLabel", { Parent = row, BackgroundTransparency = 1, Position = UDim2.fromOffset(10, 4), Size = UDim2.new(1, -80, 0, 16), Font = GM, Text = label, TextSize = 13, TextColor3 = Theme.text, TextXAlignment = Enum.TextXAlignment.Left })
-		local val = new("TextLabel", { Parent = row, BackgroundTransparency = 1, Position = UDim2.new(1, -70, 0, 4), Size = UDim2.new(0, 60, 0, 16), Font = GM, Text = string.format("%.2f", default), TextSize = 13, TextColor3 = Theme.sub, TextXAlignment = Enum.TextXAlignment.Right })
-		local tr = new("Frame", { Parent = row, Size = UDim2.new(1, -20, 0, 5), Position = UDim2.new(0, 10, 1, -14), BackgroundColor3 = Theme.bezel, BorderSizePixel = 0, Active = true })
+		new("TextLabel", { Parent = row, BackgroundTransparency = 1, Position = UDim2.fromOffset(10, 7), Size = UDim2.new(1, -80, 0, 16), Font = GM, Text = label, TextSize = 13, TextColor3 = Theme.text, TextXAlignment = Enum.TextXAlignment.Left })
+		local val = new("TextLabel", { Parent = row, BackgroundTransparency = 1, Position = UDim2.new(1, -70, 0, 7), Size = UDim2.new(0, 60, 0, 16), Font = GM, Text = string.format("%.2f", default), TextSize = 13, TextColor3 = Theme.sub, TextXAlignment = Enum.TextXAlignment.Right })
+		local tr = new("Frame", { Parent = row, Size = UDim2.new(1, -28, 0, 6), Position = UDim2.new(0, 14, 1, -18), BackgroundColor3 = Theme.bezel, BorderSizePixel = 0, ZIndex = 2 })
 		corner(tr, 3)
 		local fill = new("Frame", { Parent = tr, Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = Theme.accent, BorderSizePixel = 0 })
 		corner(fill, 3)
+		local knob = new("Frame", { Parent = tr, Size = UDim2.fromOffset(16, 16), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 0, 0.5, 0), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ZIndex = 3 })
+		corner(knob, UDim.new(1, 0)); stroke(knob, Theme.accent, 2)
+		local hit = new("TextButton", { Parent = row, Size = UDim2.new(1, -8, 0, 34), Position = UDim2.new(0, 4, 1, -32), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 4 })
 		local function setV(v, fire)
 			v = math.clamp(v, minv, maxv)
-			fill.Size = UDim2.new((v - minv) / (maxv - minv), 0, 1, 0)
+			local a = (v - minv) / (maxv - minv)
+			fill.Size = UDim2.new(a, 0, 1, 0)
+			knob.Position = UDim2.new(a, 0, 0.5, 0)
 			val.Text = string.format("%.2f", v)
 			if fire and cb then cb(v) end
 		end
@@ -611,7 +633,7 @@ function build()
 			local a = math.clamp((px - tr.AbsolutePosition.X) / math.max(1, tr.AbsoluteSize.X), 0, 1)
 			setV(minv + a * (maxv - minv), true)
 		end
-		track(tr.InputBegan:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then sliding = true; fromX(i.Position.X) end end))
+		track(hit.InputBegan:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then sliding = true; fromX(i.Position.X) end end))
 		track(UIS.InputChanged:Connect(function(i) if sliding and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then fromX(i.Position.X) end end))
 		track(UIS.InputEnded:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then sliding = false end end))
 	end
@@ -736,11 +758,6 @@ function build()
 	}
 	-- 若配置提供了构建函数（_G.FantasyUI_Build），每次 build/换主题都会调用它重建标签与内容
 	if type(_G.FantasyUI_Build) == "function" then pcall(_G.FantasyUI_Build, api) end
-
-	-- 若配置里一个标签都没加，延迟补一个默认“主页”，避免侧栏全空
-	task.defer(function()
-		if #navItems == 0 then addTab("主页", "home") end
-	end)
 
 	return api
 end
