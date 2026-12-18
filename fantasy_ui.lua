@@ -64,7 +64,11 @@ local function pad(o, t, r, b, l)
 	new("UIPadding", { PaddingTop = UDim.new(0, t or 0), PaddingRight = UDim.new(0, r or 0), PaddingBottom = UDim.new(0, b or 0), PaddingLeft = UDim.new(0, l or 0), Parent = o })
 end
 local function tw(o, time, props, style, dir)
-	local t = Tween:Create(o, TweenInfo.new(time or 0.2, style or Enum.EasingStyle.Quint, dir or Enum.EasingDirection.Out), props); t:Play(); return t
+	local ok, t = pcall(function()
+		return Tween:Create(o, TweenInfo.new(time or 0.2, style or Enum.EasingStyle.Quint, dir or Enum.EasingDirection.Out), props)
+	end)
+	if ok and t then t:Play(); return t end
+	return nil
 end
 local function guiParent()
 	if gethui then local ok, h = pcall(gethui); if ok and h then return h end end
@@ -239,6 +243,42 @@ function build()
 	local pillBtn = new("TextButton", { Parent = Pill, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", AutoButtonColor = false })
 	local pillText = new("TextLabel", { Parent = Pill, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Font = GB, Text = Config.Brand, TextSize = 16, TextColor3 = Color3.new(1, 1, 1) })
 	grad(pillText, Color3.fromRGB(120, 200, 255), Color3.fromRGB(255, 120, 180), 0)
+
+	-- 通知长条：展开显示提示，停留后自动收缩还原
+	local pillNotifying = false
+	local pillToken = 0
+	local pillCenterX = function() return Pill.Position.X.Offset + Pill.Size.X.Offset / 2 end
+	local function pillNotify(msg, holdTime)
+		if not Pill or not Pill.Parent then return end
+		msg = msg or "开启成功"
+		holdTime = holdTime or 3
+		pillToken = pillToken + 1
+		local myToken = pillToken
+		if type(_G.FantasyUI_OnPillOpen) == "function" then pcall(_G.FantasyUI_OnPillOpen) end
+		pillText.Text = msg
+		if not pillNotifying then
+			pillNotifying = true
+			local cx = pillCenterX()
+			local targetW = math.max(PW, 220)
+			tw(Pill, 0.26, {
+				Size = UDim2.fromOffset(targetW, PH),
+				Position = UDim2.fromOffset(cx - targetW / 2, Pill.Position.Y.Offset),
+			}, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+		end
+		task.delay(holdTime, function()
+			if myToken ~= pillToken then return end  -- 期间又有新提示，交给新的那次收缩
+			local cx2 = pillCenterX()
+			tw(Pill, 0.28, {
+				Size = UDim2.fromOffset(PW, PH),
+				Position = UDim2.fromOffset(cx2 - PW / 2, Pill.Position.Y.Offset),
+			}, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+			task.delay(0.3, function()
+				if myToken ~= pillToken then return end
+				pillText.Text = Config.Brand
+				pillNotifying = false
+			end)
+		end)
+	end
 
 	-- ===== 主窗口 =====
 	local Win = new("CanvasGroup", { Parent = OpacityLayer, Size = UDim2.fromOffset(DESIGN_W, 420), Position = UDim2.new(0, 0, 0, 66), BackgroundColor3 = Theme.window, BorderSizePixel = 0, GroupTransparency = 1 - Config.Opacity, ZIndex = 10 })
@@ -582,7 +622,11 @@ function build()
 		end
 		render(false)
 		local hit = new("TextButton", { Parent = row, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "" })
-		track(hit.MouseButton1Click:Connect(function() state = not state; render(true); if cb then cb(state) end end))
+		track(hit.MouseButton1Click:Connect(function()
+			state = not state; render(true)
+			pillNotify(text .. (state and "：开启成功" or "：已关闭"), 2)
+			if cb then cb(state) end
+		end))
 		return { Set = function(v) state = v; render(true) end, Get = function() return state end }
 	end
 	local function addSlider(name, text, minv, maxv, default, cb)
@@ -757,7 +801,11 @@ function build()
 		end
 		render(false)
 		local hit = new("TextButton", { Parent = row, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "" })
-		track(hit.MouseButton1Click:Connect(function() state = not state; render(true); if cb then cb(state) end end))
+		track(hit.MouseButton1Click:Connect(function()
+			state = not state; render(true)
+			pillNotify(label .. (state and "：开启成功" or "：已关闭"), 2)
+			if cb then cb(state) end
+		end))
 		return function(v) state = v; render(true) end
 	end
 	local function makeSliderRow(label, minv, maxv, default, cb)
@@ -880,7 +928,7 @@ function build()
 	pressable(pillBtn, 0.96)
 	makeFloatDrag(pillBtn, Pill, function()
 		if justDragged then justDragged = false; return end
-		minimizeUI()
+		pillNotify("开启成功", 3)   -- 点击长条：展开提示“开启成功”，3 秒后收回
 	end, "pill")
 	makeFloatDrag(Mini, Mini, restoreUI)
 
