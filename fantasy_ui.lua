@@ -28,11 +28,15 @@ local Config = {
 	Brand = "B.A.L", Username = LP.DisplayName, Version = "version 1.9.1",
 	Theme = "dark", ToggleKey = Enum.KeyCode.RightControl, BlockGameInput = false,
 	Sensitivity = 1.0, Opacity = 1.0, Locked = false, Icons = {}, Effect = "snow", EffectOn = false,
+	Background = nil, BackgroundTransparency = 0, BackgroundBrightness = 1, PanelTransparency = nil,
 }
 do
 	local c = _G.FantasyUI_Config or {}
 	for k, v in pairs(c) do Config[k] = v end
 	if type(Config.Theme) ~= "string" or not THEMES[Config.Theme] then Config.Theme = "dark" end
+	if Config.PanelTransparency == nil then
+		Config.PanelTransparency = (Config.Background ~= nil) and 0.5 or 0
+	end
 end
 local Theme = THEMES[Config.Theme]
 -- 位置记忆（跨最小化/主题重建/重复注入都保留）
@@ -67,6 +71,36 @@ local function guiParent()
 	local ok, cg = pcall(function() return game:GetService("CoreGui") end)
 	if ok and cg then return cg end
 	return LP:WaitForChild("PlayerGui")
+end
+
+-- 图片地址解析：支持 纯数字ID / rbxassetid:// / rbxthumb:// / rbxasset:// / http(s) 链接
+-- http(s) 链接会尝试用执行器的 writefile+getcustomasset 下载成本地资源（需支持才有效）
+local function assetUrl(src)
+	if src == nil then return nil end
+	if type(src) == "number" then return "rbxassetid://" .. tostring(src) end
+	if type(src) ~= "string" then return nil end
+	local s = src:gsub("^%s+", ""):gsub("%s+$", "")
+	if s == "" then return nil end
+	if s:match("^rbxassetid://") or s:match("^rbxthumb://") or s:match("^rbxasset://") then return s end
+	if s:match("^%d+$") then return "rbxassetid://" .. s end
+	if s:match("^https?://") then
+		local ext = s:match("%.([%a%d]+)$") or "png"
+		ext = string.lower(ext)
+		if not (ext == "png" or ext == "jpg" or ext == "jpeg" or ext == "bmp" or ext == "tga") then ext = "png" end
+		local filename = "balimg_" .. tostring(math.random(1, 1000000000)) .. "." .. ext
+		if not (writefile and getcustomasset) then
+			warn("[B.A.L] 执行器不支持 getcustomasset，无法加载网络图片：" .. s)
+			return nil
+		end
+		local ok, res = pcall(function()
+			writefile(filename, game:HttpGet(s))
+			return getcustomasset(filename)
+		end)
+		if ok and res then return res end
+		warn("[B.A.L] 网络图片加载失败：" .. s)
+		return nil
+	end
+	return s
 end
 
 -- ===== 防重复创建：先销毁旧实例 =====
@@ -143,9 +177,9 @@ function build()
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 999, Parent = guiParent(),
 	})
 
-	local Root = new("CanvasGroup", { Parent = Screen, Size = UDim2.fromOffset(DESIGN_W, DESIGN_H), Position = UDim2.fromOffset(0, 0), AnchorPoint = Vector2.new(0, 0), BackgroundTransparency = 1, GroupTransparency = 1, ZIndex = 10 })
+	local Root = new("Frame", { Parent = Screen, Size = UDim2.fromOffset(DESIGN_W, DESIGN_H), Position = UDim2.fromOffset(0, 0), AnchorPoint = Vector2.new(0, 0), BackgroundTransparency = 1, ZIndex = 10 })
 	local winScale = new("UIScale", { Parent = Root, Scale = 1 })
-	local OpacityLayer = new("CanvasGroup", { Parent = Root, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, GroupTransparency = 1 - Config.Opacity })
+	local OpacityLayer = new("Frame", { Parent = Root, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 })
 
 	local function maxScale() local vp = viewport(); return math.min(1, vp.X * 0.94 / DESIGN_W, vp.Y * 0.92 / DESIGN_H) end
 	local function applyScale(s) scale = math.clamp(s, MIN_SCALE, math.max(MIN_SCALE, maxScale())); winScale.Scale = scale end
@@ -165,13 +199,40 @@ function build()
 	end
 	local function saveWin()
 		local vp = viewport()
-		Saved.win = { fx = Root.Position.X.Offset / vp.X, fy = Root.Position.Y.Offset / vp.Y }
+		Saved.win = Saved.win or {}
+		Saved.win.fx = Root.Position.X.Offset / vp.X
+		Saved.win.fy = Root.Position.Y.Offset / vp.Y
+	end
+	local function targetPos()
+		local vp = viewport()
+		if Saved.win and Saved.win.fx then
+			return Vector2.new(
+				math.clamp(Saved.win.fx * vp.X, 0, math.max(0, vp.X - DESIGN_W * scale)),
+				math.clamp(Saved.win.fy * vp.Y, 0, math.max(0, vp.Y - DESIGN_H * scale))
+			)
+		end
+		return Vector2.new(math.max(0, (vp.X - DESIGN_W * scale) / 2), math.max(0, (vp.Y - DESIGN_H * scale) / 2))
+	end
+	-- 从顶部滑入
+	local function slideIn(dur)
+		local t = targetPos()
+		Root.AnchorPoint = Vector2.new(0, 0)
+		Root.Position = UDim2.fromOffset(t.X, -DESIGN_H * scale - 60)
+		tw(Root, dur or 0.38, { Position = UDim2.fromOffset(t.X, t.Y) }, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+	end
+	-- 向上滑出
+	local function slideOut(dur, onDone)
+		local t = targetPos()
+		local tn = tw(Root, dur or 0.3, { Position = UDim2.fromOffset(t.X, -DESIGN_H * scale - 60) }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+		tn.Completed:Connect(function() if onDone then onDone() end end)
 	end
 	applyScale(maxScale())
 	applySavedWin()
 
-	-- ===== 悬浮胶囊 =====
-	local Pill = new("Frame", { Parent = OpacityLayer, Size = UDim2.fromOffset(150, 50), Position = UDim2.new(0.5, 0, 0, 0), AnchorPoint = Vector2.new(0.5, 0), BackgroundColor3 = Theme.window, BorderSizePixel = 0, ZIndex = 30 })
+	-- ===== 悬浮胶囊（独立于窗口，可单独拖动）=====
+	local _pp = viewport()
+	local pillInit = Saved.pill and UDim2.fromOffset(Saved.pill.fx * _pp.X, Saved.pill.fy * _pp.Y) or UDim2.fromOffset((_pp.X - 150) / 2, 12)
+	local Pill = new("Frame", { Parent = Screen, Size = UDim2.fromOffset(150, 50), Position = pillInit, AnchorPoint = Vector2.new(0, 0), BackgroundColor3 = Theme.window, BorderSizePixel = 0, ZIndex = 30 })
 	corner(Pill, UDim.new(0.5, 0)); stroke(Pill, Theme.stroke)
 	grad(Pill, Theme.cardHi, Theme.bezel, 90)
 	local pillBtn = new("TextButton", { Parent = Pill, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", AutoButtonColor = false })
@@ -179,7 +240,7 @@ function build()
 	grad(pillText, Color3.fromRGB(120, 200, 255), Color3.fromRGB(255, 120, 180), 0)
 
 	-- ===== 主窗口 =====
-	local Win = new("CanvasGroup", { Parent = OpacityLayer, Size = UDim2.fromOffset(DESIGN_W, 420), Position = UDim2.new(0, 0, 0, 66), BackgroundColor3 = Theme.window, BorderSizePixel = 0, GroupTransparency = 0, ZIndex = 10 })
+	local Win = new("CanvasGroup", { Parent = OpacityLayer, Size = UDim2.fromOffset(DESIGN_W, 420), Position = UDim2.new(0, 0, 0, 66), BackgroundColor3 = Theme.window, BorderSizePixel = 0, GroupTransparency = 1 - Config.Opacity, ZIndex = 10 })
 	corner(Win, 24); stroke(Win, Theme.stroke)
 	local Inner = new("Frame", { Parent = Win, Position = UDim2.fromOffset(8, 44), Size = UDim2.new(1, -16, 1, -52), BackgroundColor3 = Theme.bezel, BorderSizePixel = 0, ZIndex = 1 })
 	-- 仅覆盖面板区域的屏蔽层：面板上防点击穿透；面板外仍可转视角、用其它 UI
@@ -188,6 +249,86 @@ function build()
 		Shield = new("TextButton", { Parent = Win, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 0 })
 	end
 	corner(Inner, 18); stroke(Inner, Theme.stroke)
+
+	-- ===== 背景图（可填 Roblox 图片ID / rbxassetid / GitHub 直链）=====
+	local bgUrl = assetUrl(Config.Background)
+	local BgActive = bgUrl ~= nil
+	local BgImage
+	if BgActive then
+		BgImage = new("ImageLabel", {
+			Parent = Win, Name = "BAL_Background", Size = UDim2.fromScale(1, 1),
+			BackgroundTransparency = 1, Image = bgUrl, ScaleType = Enum.ScaleType.Crop,
+			ImageTransparency = Config.BackgroundTransparency or 0,
+			ImageColor3 = Color3.fromRGB(255, 255, 255):Lerp(Color3.new(0, 0, 0), 1 - (Config.BackgroundBrightness or 1)),
+			ZIndex = 0,
+		})
+		corner(BgImage, 24)
+		-- 去掉面板主体自带的纯色填充，只留背景图
+		Win.BackgroundTransparency = 1
+		Inner.BackgroundTransparency = 1
+	end
+
+	-- ===== 四角拖拽缩放窗口（拖长/拖短/拉宽/收窄）=====
+	local wx, wy, ww, wh = 0, 66, DESIGN_W, 420
+	if Saved.win and Saved.win.w and Saved.win.h then
+		ww, wh = Saved.win.w, Saved.win.h
+	end
+	local MIN_W, MIN_H = 360, 260
+	local function applyWinRect()
+		Win.Position = UDim2.fromOffset(wx, wy)
+		Win.Size = UDim2.fromOffset(ww, wh)
+	end
+	applyWinRect()
+	local function saveWinSize()
+		Saved.win = Saved.win or {}
+		Saved.win.w = ww
+		Saved.win.h = wh
+	end
+	local function makeResizer(hasLeft, hasTop, hasRight, hasBottom, px, py, ax, ay)
+		local hb = new("TextButton", { Parent = Win, Size = UDim2.fromOffset(22, 22), Position = UDim2.new(px, 0, py, 0), AnchorPoint = Vector2.new(ax, ay), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 40 })
+		local dot = new("Frame", { Parent = hb, Size = UDim2.fromOffset(10, 10), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = Theme.accent, BackgroundTransparency = 0.35, BorderSizePixel = 0 })
+		corner(dot, UDim.new(1, 0))
+		local dragging, start, base = false, nil, nil
+		track(hb.InputBegan:Connect(function(input)
+			if Config.Locked then return end
+			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+				dragging = true
+				start = Vector2.new(input.Position.X, input.Position.Y)
+				base = { x = wx, y = wy, w = ww, h = wh }
+			end
+		end))
+		track(UIS.InputChanged:Connect(function(input)
+			if not dragging then return end
+			if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+				local d = Vector2.new(input.Position.X, input.Position.Y) - start
+				d = d / math.max(0.01, scale)
+				local left, top = base.x, base.y
+				local right, bottom = base.x + base.w, base.y + base.h
+				if hasLeft then left = left + d.X end
+				if hasRight then right = right + d.X end
+				if hasTop then top = top + d.Y end
+				if hasBottom then bottom = bottom + d.Y end
+				if right - left < MIN_W then
+					if hasLeft then left = right - MIN_W else right = left + MIN_W end
+				end
+				if bottom - top < MIN_H then
+					if hasTop then top = bottom - MIN_H else bottom = top + MIN_H end
+				end
+				wx, wy, ww, wh = left, top, right - left, bottom - top
+				applyWinRect()
+			end
+		end))
+		track(UIS.InputEnded:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+				if dragging then saveWinSize() end
+				dragging = false
+			end
+		end))
+	end
+	makeResizer(true, true, false, false, 0, 0, 0, 0)        -- 左上
+	makeResizer(false, true, true, false, 1, 0, 1, 0)        -- 右上
+	makeResizer(true, false, false, true, 0, 1, 0, 1)        -- 左下
+	makeResizer(false, false, true, true, 1, 1, 1, 1)        -- 右下
 
 	-- ===== 按压反馈 + 拖拽模块 =====
 	local function pressable(btn, factor)
@@ -229,9 +370,13 @@ function build()
 				if moved then
 					local vp = viewport()
 					d = d * Config.Sensitivity
-					local nx = math.clamp(startPos.X.Offset + d.X, 0, math.max(0, vp.X - DESIGN_W * scale))
-					local ny = math.clamp(startPos.Y.Offset + d.Y, 0, math.max(0, vp.Y - DESIGN_H * scale))
-					Root.Position = UDim2.new(0, nx, 0, ny)
+					local winW = ww * scale
+					local winH = (wy + wh) * scale
+					local minX = -(winW) + 80 - wx * scale
+					local maxX = vp.X - 80 - wx * scale
+					local minY = -winH + 80 - 0
+					local maxY = vp.Y - 80
+					Root.Position = UDim2.new(0, math.clamp(startPos.X.Offset + d.X, minX, maxX), 0, math.clamp(startPos.Y.Offset + d.Y, minY, maxY))
 				end
 			end
 		end))
@@ -246,14 +391,15 @@ function build()
 		end))
 	end
 
-	-- 独立浮动控件拖拽（用于最小化后的 F 圆钮：可拖、轻点还原）
-	local function makeFloatDrag(btn, onTap)
+	-- 独立浮动控件拖拽（handle 接收触摸，target 被移动）
+	local function makeFloatDrag(handle, target, onTap, saveKey)
+		saveKey = saveKey or "mini"
 		local dragging, moved, startInput, startPos = false, false, nil, nil
-		track(btn.InputBegan:Connect(function(input)
+		track(handle.InputBegan:Connect(function(input)
 			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 				dragging, moved = true, false
 				startInput = Vector2.new(input.Position.X, input.Position.Y)
-				startPos = btn.Position
+				startPos = target.Position
 			end
 		end))
 		track(UIS.InputChanged:Connect(function(input)
@@ -263,9 +409,9 @@ function build()
 				if not moved and d.Magnitude > 4 then moved = true end
 				if moved then
 					local vp = viewport()
-					local nx = math.clamp(startPos.X.Offset + d.X, 0, math.max(0, vp.X - btn.AbsoluteSize.X))
-					local ny = math.clamp(startPos.Y.Offset + d.Y, 0, math.max(0, vp.Y - btn.AbsoluteSize.Y))
-					btn.Position = UDim2.new(0, nx, 0, ny)
+					local nx = math.clamp(startPos.X.Offset + d.X, 0, math.max(0, vp.X - target.AbsoluteSize.X))
+					local ny = math.clamp(startPos.Y.Offset + d.Y, 0, math.max(0, vp.Y - target.AbsoluteSize.Y))
+					target.Position = UDim2.new(0, nx, 0, ny)
 				end
 			end
 		end))
@@ -274,7 +420,7 @@ function build()
 				if dragging then
 					if moved then
 						local vp = viewport()
-						Saved.mini = { fx = btn.Position.X.Offset / vp.X, fy = btn.Position.Y.Offset / vp.Y }
+						Saved[saveKey] = { fx = target.Position.X.Offset / vp.X, fy = target.Position.Y.Offset / vp.Y }
 					elseif onTap then
 						onTap()
 					end
@@ -287,7 +433,10 @@ function build()
 	local titleLbl = new("TextLabel", { Parent = Win, Position = UDim2.fromOffset(18, 3), Size = UDim2.new(1, -140, 0, 22), BackgroundTransparency = 1, Font = GB, Text = Config.Brand, TextSize = 16, TextColor3 = Theme.text, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 6 })
 	local titleSub = new("TextLabel", { Parent = Win, Position = UDim2.fromOffset(19, 25), Size = UDim2.new(1, -140, 0, 12), BackgroundTransparency = 1, Font = GF, Text = Config.Version, TextSize = 10, TextColor3 = Theme.sub, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 6 })
 	makeDraggable(TitleDrag)
-	makeDraggable(pillBtn)
+	-- 整窗拖动底层：窗口内空白处（标题栏、侧栏空白、边距）都能拖动整窗；
+	-- 上面的按钮/滚动区/输入框会正常接收自己的触摸，不受影响。
+	local DragCatcher = new("TextButton", { Parent = Win, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 0 })
+	makeDraggable(DragCatcher)
 
 	-- ===== 右上控制按钮 =====
 	local function ctrlButton(glyph, xoff, cb)
@@ -301,7 +450,7 @@ function build()
 	end
 
 	-- ===== 侧边栏 =====
-	local Sidebar = new("Frame", { Parent = Inner, Position = UDim2.fromOffset(8, 8), Size = UDim2.new(0, 200, 1, -16), BackgroundColor3 = Theme.panel, BorderSizePixel = 0, ZIndex = 2 })
+	local Sidebar = new("Frame", { Parent = Inner, Position = UDim2.fromOffset(8, 8), Size = UDim2.new(0, 200, 1, -16), BackgroundColor3 = Theme.panel, BackgroundTransparency = BgActive and 1 or 0, BorderSizePixel = 0, ZIndex = 2 })
 	corner(Sidebar, 14)
 	pad(Sidebar, 10, 10, 10, 10)
 
@@ -367,9 +516,12 @@ function build()
 		if iconCfg == "letter" or iconKind == "letter" then
 			new("TextLabel", { Parent = tile, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Font = GB, Text = string.sub(name, 1, 1), TextSize = 15, TextColor3 = Color3.new(1, 1, 1) })
 		elseif iconCfg ~= nil then
-			local src = tostring(iconCfg)
-			if not src:find("^rbx") then src = "rbxassetid://" .. src end
-			new("ImageLabel", { Parent = tile, Size = UDim2.fromOffset(20, 20), Position = UDim2.new(0.5, 0, 0.5, 0), AnchorPoint = Vector2.new(0.5, 0.5), BackgroundTransparency = 1, Image = src, ImageColor3 = Color3.new(1, 1, 1) })
+			local src = assetUrl(iconCfg)
+			if src then
+				new("ImageLabel", { Parent = tile, Size = UDim2.fromOffset(20, 20), Position = UDim2.new(0.5, 0, 0.5, 0), AnchorPoint = Vector2.new(0.5, 0.5), BackgroundTransparency = 1, Image = src, ImageColor3 = Color3.new(1, 1, 1), ScaleType = Enum.ScaleType.Fit })
+			else
+				drawIcon(tile, iconKind, Color3.new(1, 1, 1))
+			end
 		else
 			drawIcon(tile, iconKind, Color3.new(1, 1, 1))
 		end
@@ -639,7 +791,7 @@ function build()
 	end
 
 	makeSwitchRow("锁定位置", Config.Locked, function(v) Config.Locked = v end)
-	makeSliderRow("不透明度", 0.3, 1, Config.Opacity, function(v) Config.Opacity = v; OpacityLayer.GroupTransparency = 1 - v end)
+	makeSliderRow("不透明度", 0.3, 1, Config.Opacity, function(v) Config.Opacity = v; Win.GroupTransparency = 1 - v end)
 	makeSliderRow("拖拽灵敏度", 0.5, 1.6, Config.Sensitivity, function(v) Config.Sensitivity = v end)
 	makeSwitchRow("深色主题", Config.Theme == "dark", function(v) setTheme(v and "dark" or "light") end)
 
@@ -663,6 +815,15 @@ function build()
 	local resetRow = new("TextButton", { Parent = setList, Size = UDim2.new(1, -6, 0, 34), BackgroundColor3 = Theme.card, Text = "重置位置", Font = GM, TextSize = 13, TextColor3 = Theme.text, AutoButtonColor = false, BorderSizePixel = 0 })
 	corner(resetRow, 8); pressable(resetRow)
 	track(resetRow.MouseButton1Click:Connect(function() Saved.win = nil; centerRoot() end))
+
+	-- 重置大小按钮
+	local resetSizeRow = new("TextButton", { Parent = setList, Size = UDim2.new(1, -6, 0, 34), BackgroundColor3 = Theme.card, Text = "重置大小", Font = GM, TextSize = 13, TextColor3 = Theme.text, AutoButtonColor = false, BorderSizePixel = 0 })
+	corner(resetSizeRow, 8); pressable(resetSizeRow)
+	track(resetSizeRow.MouseButton1Click:Connect(function()
+		ww, wh = DESIGN_W, 420
+		if Saved.win then Saved.win.w = nil; Saved.win.h = nil end
+		applyWinRect()
+	end))
 	new("TextLabel", { Parent = Settings, BackgroundTransparency = 1, Position = UDim2.new(0, 16, 1, -24), Size = UDim2.new(1, -32, 0, 16), Font = GF, Text = "快捷键 " .. Config.ToggleKey.Name .. " 显示/隐藏", TextSize = 11, TextColor3 = Theme.sub, TextXAlignment = Enum.TextXAlignment.Left })
 
 	-- ===== 角落还原按钮 =====
@@ -684,22 +845,20 @@ function build()
 	-- ===== 最小化 / 还原 / 关闭 =====
 	local function minimizeUI()
 		if not Root.Visible then return end
-		tw(Root, 0.18, { GroupTransparency = 1 })
-		tw(winScale, 0.18, { Scale = scale * 0.9 })
-		task.delay(0.18, function()
+		slideOut(0.3, function()
 			pcall(function()
 				Root.Visible = false
+				Pill.Visible = false
 				Mini.Visible = true
 			end)
 		end)
 	end
 	local function restoreUI()
 		Mini.Visible = false
+		Pill.Visible = true
 		Root.Visible = true
-		Root.GroupTransparency = 1
-		winScale.Scale = scale * 0.9
-		tw(Root, 0.24, { GroupTransparency = 0 })
-		tw(winScale, 0.24, { Scale = scale }, Enum.EasingStyle.Back)
+		winScale.Scale = scale
+		slideIn(0.42)
 	end
 	local function destroy()
 		for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
@@ -707,9 +866,7 @@ function build()
 		if Screen then Screen:Destroy() end
 	end
 	local function closeUI()
-		tw(Root, 0.2, { GroupTransparency = 1 })
-		tw(winScale, 0.2, { Scale = scale * 0.9 })
-		task.delay(0.2, function() pcall(destroy) end)
+		slideOut(0.3, function() pcall(destroy) end)
 	end
 	local function toggleAll()
 		if Root.Visible then minimizeUI() else restoreUI() end
@@ -720,11 +877,11 @@ function build()
 	ctrlButton("–", -70, minimizeUI)
 	ctrlButton("×", -38, closeUI)
 	pressable(pillBtn, 0.96)
-	track(pillBtn.MouseButton1Click:Connect(function()
+	makeFloatDrag(pillBtn, Pill, function()
 		if justDragged then justDragged = false; return end
 		minimizeUI()
-	end))
-	makeFloatDrag(Mini, restoreUI)
+	end, "pill")
+	makeFloatDrag(Mini, Mini, restoreUI)
 
 	-- 快捷键显示/隐藏
 	track(UIS.InputBegan:Connect(function(input, gp)
@@ -732,13 +889,11 @@ function build()
 		if input.KeyCode == Config.ToggleKey then toggleAll() end
 	end))
 
-	-- 入场动画
+	-- 入场动画：从顶部滑入
 	task.defer(function()
 		Root.Visible = true
-		Root.GroupTransparency = 1
-		winScale.Scale = scale * 0.9
-		tw(Root, 0.3, { GroupTransparency = 0 })
-		tw(winScale, 0.3, { Scale = scale }, Enum.EasingStyle.Back)
+		winScale.Scale = scale
+		slideIn(0.45)
 	end)
 
 	if Config.EffectOn and Config.Effect ~= "none" then startEffect(Config.Effect) end
@@ -758,6 +913,23 @@ function build()
 	}
 	-- 若配置提供了构建函数（_G.FantasyUI_Build），每次 build/换主题都会调用它重建标签与内容
 	if type(_G.FantasyUI_Build) == "function" then pcall(_G.FantasyUI_Build, api) end
+
+	-- 启用背景图后，让内容卡片/按钮等也半透明，避免纯色盖住图片（PanelTransparency 可调）
+	if BgActive and (Config.PanelTransparency or 0) > 0 then
+		local t = Config.PanelTransparency
+		local cols = { Theme.card, Theme.cardHi, Theme.bezel, Theme.panel, Theme.sel }
+		for _, d in ipairs(Win:GetDescendants()) do
+			if d:IsA("GuiObject") and d.BackgroundTransparency < 0.95 and d ~= Inner and d ~= Sidebar then
+				local bg = d.BackgroundColor3
+				for _, c in ipairs(cols) do
+					if math.abs(bg.R - c.R) < 0.02 and math.abs(bg.G - c.G) < 0.02 and math.abs(bg.B - c.B) < 0.02 then
+						d.BackgroundTransparency = math.max(d.BackgroundTransparency, t)
+						break
+					end
+				end
+			end
+		end
+	end
 
 	return api
 end
