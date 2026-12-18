@@ -1,0 +1,750 @@
+--== Fantasy UI · v2 (mobile hardened) ==--
+-- 用法: loadstring(game:HttpGet("你的脚本直链"))()
+
+local Players = game:GetService("Players")
+local UIS     = game:GetService("UserInputService")
+local Tween   = game:GetService("TweenService")
+local LP      = Players.LocalPlayer
+
+-- ===== 主题配置表 =====
+local THEMES = {
+	dark = {
+		window = Color3.fromRGB(38, 38, 41), bezel = Color3.fromRGB(23, 23, 25), panel = Color3.fromRGB(31, 31, 34),
+		card = Color3.fromRGB(45, 45, 49), cardHi = Color3.fromRGB(55, 55, 60), stroke = Color3.fromRGB(60, 60, 67),
+		text = Color3.fromRGB(240, 240, 245), sub = Color3.fromRGB(150, 150, 161), sel = Color3.fromRGB(52, 52, 58),
+		accent = Color3.fromRGB(120, 180, 255), icon = Color3.new(1, 1, 1),
+	},
+	light = {
+		window = Color3.fromRGB(246, 246, 249), bezel = Color3.fromRGB(226, 226, 232), panel = Color3.fromRGB(238, 238, 242),
+		card = Color3.fromRGB(255, 255, 255), cardHi = Color3.fromRGB(228, 231, 238), stroke = Color3.fromRGB(202, 202, 210),
+		text = Color3.fromRGB(28, 28, 34), sub = Color3.fromRGB(108, 108, 120), sel = Color3.fromRGB(213, 217, 227),
+		accent = Color3.fromRGB(58, 118, 240), icon = Color3.fromRGB(40, 40, 46),
+	},
+}
+
+-- ===== 配置 =====
+local Config = {
+	Brand = "B.A.L", Username = LP.DisplayName, Version = "version 1.9.1",
+	Theme = "dark", ToggleKey = Enum.KeyCode.RightControl, BlockGameInput = false,
+	Sensitivity = 1.0, Opacity = 1.0, Locked = false, Icons = {}, Effect = "snow", EffectOn = false,
+}
+do
+	local c = _G.FantasyUI_Config or {}
+	for k, v in pairs(c) do Config[k] = v end
+	if type(Config.Theme) ~= "string" or not THEMES[Config.Theme] then Config.Theme = "dark" end
+end
+local Theme = THEMES[Config.Theme]
+-- 位置记忆（跨最小化/主题重建/重复注入都保留）
+_G.FantasyUI_Saved = _G.FantasyUI_Saved or {}
+local Saved = _G.FantasyUI_Saved
+local GF, GM, GB = Enum.Font.Gotham, Enum.Font.GothamMedium, Enum.Font.GothamBold
+
+-- ===== 通用工具 =====
+local function new(class, props, parent)
+	local o = Instance.new(class)
+	if props then for k, v in pairs(props) do o[k] = v end end
+	if parent then o.Parent = parent end
+	return o
+end
+local function corner(o, r)
+	new("UICorner", { CornerRadius = (typeof(r) == "UDim" and r) or UDim.new(0, r or 6), Parent = o })
+end
+local function stroke(o, color, thickness)
+	new("UIStroke", { Color = color or Theme.stroke, Thickness = thickness or 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = o })
+end
+local function grad(o, c1, c2, rot)
+	local g = new("UIGradient", { Parent = o }); g.Color = ColorSequence.new(c1, c2); g.Rotation = rot or 90; return g
+end
+local function pad(o, t, r, b, l)
+	new("UIPadding", { PaddingTop = UDim.new(0, t or 0), PaddingRight = UDim.new(0, r or 0), PaddingBottom = UDim.new(0, b or 0), PaddingLeft = UDim.new(0, l or 0), Parent = o })
+end
+local function tw(o, time, props, style, dir)
+	local t = Tween:Create(o, TweenInfo.new(time or 0.2, style or Enum.EasingStyle.Quint, dir or Enum.EasingDirection.Out), props); t:Play(); return t
+end
+local function guiParent()
+	if gethui then local ok, h = pcall(gethui); if ok and h then return h end end
+	local ok, cg = pcall(function() return game:GetService("CoreGui") end)
+	if ok and cg then return cg end
+	return LP:WaitForChild("PlayerGui")
+end
+
+-- ===== 防重复创建：先销毁旧实例 =====
+do
+	local p = guiParent()
+	local prev = p:FindFirstChild("FantasyUI")
+	if prev then prev:Destroy() end
+	if _G.__FantasyUI and _G.__FantasyUI.Destroy then pcall(_G.__FantasyUI.Destroy) end
+end
+
+-- ===== 图形小部件 =====
+local function magnifier(parent, size, color)
+	local box = new("Frame", { Parent = parent, Size = UDim2.fromOffset(size, size), BackgroundTransparency = 1 })
+	local r = new("Frame", { Parent = box, Size = UDim2.fromScale(0.62, 0.62), Position = UDim2.fromScale(0.42, 0.42), AnchorPoint = Vector2.new(0.5, 0.5), BackgroundTransparency = 1 })
+	corner(r, UDim.new(1, 0)); stroke(r, color, 2)
+	new("Frame", { Parent = box, Size = UDim2.fromOffset(math.max(4, math.floor(size * 0.34)), 2), Position = UDim2.fromScale(0.74, 0.74), AnchorPoint = Vector2.new(0, 0.5), BackgroundColor3 = color, BorderSizePixel = 0, Rotation = 45 })
+	return box
+end
+-- 内置矢量图标（按 Solar 「linear」线性风格画，无需上传贴图）
+local function drawIcon(tile, kind, color)
+	local S, T = 1.15, 1.8
+	local function ln(x1, y1, x2, y2)
+		local p1 = Vector2.new(x1 * S, y1 * S)
+		local p2 = Vector2.new(x2 * S, y2 * S)
+		local len = (p2 - p1).Magnitude
+		if len < 0.1 then return end
+		local mid = (p1 + p2) * 0.5
+		local ang = math.deg(math.atan2(p2.Y - p1.Y, p2.X - p1.X))
+		local f = new("Frame", { Parent = tile, Size = UDim2.fromOffset(len, T), Position = UDim2.fromOffset(mid.X, mid.Y), AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = color, BorderSizePixel = 0, Rotation = ang })
+		corner(f, T / 2)
+	end
+	if kind == "home" then
+		ln(3, 11, 12, 3.5); ln(12, 3.5, 21, 11)
+		ln(4, 10.5, 4, 20); ln(20, 10.5, 20, 20); ln(4, 20, 20, 20)
+		ln(10, 20, 10, 14.5); ln(10, 14.5, 14, 14.5); ln(14, 14.5, 14, 20)
+	elseif kind == "swords" then
+		ln(5, 19, 19, 5); ln(5, 5, 19, 19)
+		ln(4, 15, 8, 19); ln(16, 4, 20, 8)
+	elseif kind == "move" then
+		ln(4, 12, 20, 12); ln(15, 7, 20, 12); ln(15, 17, 20, 12)
+	elseif kind == "build" then
+		ln(4, 21, 4, 9); ln(4, 9, 10.5, 9); ln(10.5, 9, 10.5, 21)
+		ln(13, 21, 13, 4); ln(13, 4, 20, 4); ln(20, 4, 20, 21)
+		ln(3, 21, 21, 21)
+	elseif kind == "code" then
+		ln(9, 8, 4, 12); ln(4, 12, 9, 16)
+		ln(15, 8, 20, 12); ln(20, 12, 15, 16)
+		ln(13, 7, 11, 17)
+	end
+end
+
+-- ===== 构建函数（主题切换时重建） =====
+local build
+local UI
+local function setTheme(name)
+	Config.Theme = name
+	Theme = THEMES[name] or THEMES.dark
+	if UI then UI.destroy() end
+	UI = build()
+end
+
+function build()
+	local camera = workspace.CurrentCamera
+	local conns = {}
+	local function track(c) conns[#conns + 1] = c; return c end
+	local function viewport() return (camera and camera.ViewportSize) or Vector2.new(1280, 720) end
+
+	-- 设计基准 680x486，等比缩放到屏幕，避免拉伸
+	local DESIGN_W, DESIGN_H, MIN_SCALE = 680, 486, 0.4
+	local scale = 1
+
+	local Screen = new("ScreenGui", {
+		Name = "FantasyUI", ResetOnSpawn = false, IgnoreGuiInset = true,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 999, Parent = guiParent(),
+	})
+
+	local Root = new("CanvasGroup", { Parent = Screen, Size = UDim2.fromOffset(DESIGN_W, DESIGN_H), Position = UDim2.fromOffset(0, 0), AnchorPoint = Vector2.new(0, 0), BackgroundTransparency = 1, GroupTransparency = 1, ZIndex = 10 })
+	local winScale = new("UIScale", { Parent = Root, Scale = 1 })
+	local OpacityLayer = new("CanvasGroup", { Parent = Root, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, GroupTransparency = 1 - Config.Opacity })
+
+	local function maxScale() local vp = viewport(); return math.min(1, vp.X * 0.94 / DESIGN_W, vp.Y * 0.92 / DESIGN_H) end
+	local function applyScale(s) scale = math.clamp(s, MIN_SCALE, math.max(MIN_SCALE, maxScale())); winScale.Scale = scale end
+	local function centerRoot()
+		local vp = viewport()
+		Root.Position = UDim2.new(0, math.max(0, (vp.X - DESIGN_W * scale) / 2), 0, math.max(0, (vp.Y - DESIGN_H * scale) / 2))
+	end
+	local function applySavedWin()
+		if Saved.win then
+			local vp = viewport()
+			local nx = math.clamp(Saved.win.fx * vp.X, 0, math.max(0, vp.X - DESIGN_W * scale))
+			local ny = math.clamp(Saved.win.fy * vp.Y, 0, math.max(0, vp.Y - DESIGN_H * scale))
+			Root.Position = UDim2.new(0, nx, 0, ny)
+		else
+			centerRoot()
+		end
+	end
+	local function saveWin()
+		local vp = viewport()
+		Saved.win = { fx = Root.Position.X.Offset / vp.X, fy = Root.Position.Y.Offset / vp.Y }
+	end
+	applyScale(maxScale())
+	applySavedWin()
+
+	-- ===== 悬浮胶囊 =====
+	local Pill = new("Frame", { Parent = OpacityLayer, Size = UDim2.fromOffset(150, 50), Position = UDim2.new(0.5, 0, 0, 0), AnchorPoint = Vector2.new(0.5, 0), BackgroundColor3 = Theme.window, BorderSizePixel = 0, ZIndex = 30 })
+	corner(Pill, UDim.new(0.5, 0)); stroke(Pill, Theme.stroke)
+	grad(Pill, Theme.cardHi, Theme.bezel, 90)
+	local pillBtn = new("TextButton", { Parent = Pill, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", AutoButtonColor = false })
+	local pillText = new("TextLabel", { Parent = Pill, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Font = GB, Text = Config.Brand, TextSize = 22, TextColor3 = Color3.new(1, 1, 1) })
+	grad(pillText, Color3.fromRGB(120, 200, 255), Color3.fromRGB(255, 120, 180), 0)
+
+	-- ===== 主窗口 =====
+	local Win = new("CanvasGroup", { Parent = OpacityLayer, Size = UDim2.fromOffset(DESIGN_W, 420), Position = UDim2.new(0, 0, 0, 66), BackgroundColor3 = Theme.window, BorderSizePixel = 0, GroupTransparency = 0, ZIndex = 10 })
+	corner(Win, 24); stroke(Win, Theme.stroke)
+	local Inner = new("Frame", { Parent = Win, Position = UDim2.fromOffset(8, 44), Size = UDim2.new(1, -16, 1, -52), BackgroundColor3 = Theme.bezel, BorderSizePixel = 0, ZIndex = 1 })
+	-- 仅覆盖面板区域的屏蔽层：面板上防点击穿透；面板外仍可转视角、用其它 UI
+	local Shield
+	if Config.BlockGameInput then
+		Shield = new("TextButton", { Parent = Win, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 0 })
+	end
+	corner(Inner, 18); stroke(Inner, Theme.stroke)
+
+	-- ===== 按压反馈 + 拖拽模块 =====
+	local function pressable(btn, factor)
+		local s = new("UIScale", { Parent = btn, Scale = 1 })
+		local baseC = btn.BackgroundColor3
+		local bp = btn.BackgroundTransparency
+		track(btn.InputBegan:Connect(function(i)
+			if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+				tw(s, 0.08, { Scale = factor or 0.94 })
+				if bp < 0.9 then tw(btn, 0.08, { BackgroundColor3 = baseC:Lerp(Color3.new(0, 0, 0), 0.2) }) end
+			end
+		end))
+		track(btn.InputEnded:Connect(function(i)
+			if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+				tw(s, 0.12, { Scale = 1 })
+				if bp < 0.9 then tw(btn, 0.12, { BackgroundColor3 = baseC }) end
+			end
+		end))
+		return s
+	end
+
+	local justDragged = false
+	local function makeDraggable(handle)
+		local dragging, moved, startInput, startPos = false, false, nil, nil
+		track(handle.InputBegan:Connect(function(input)
+			if Config.Locked then return end
+			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+				dragging, moved = true, false
+				justDragged = false
+				startInput = Vector2.new(input.Position.X, input.Position.Y)
+				startPos = Root.Position
+			end
+		end))
+		track(UIS.InputChanged:Connect(function(input)
+			if not dragging then return end
+			if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+				local d = Vector2.new(input.Position.X, input.Position.Y) - startInput
+				if not moved and d.Magnitude > 3 then moved = true end
+				if moved then
+					local vp = viewport()
+					d = d * Config.Sensitivity
+					local nx = math.clamp(startPos.X.Offset + d.X, 0, math.max(0, vp.X - DESIGN_W * scale))
+					local ny = math.clamp(startPos.Y.Offset + d.Y, 0, math.max(0, vp.Y - DESIGN_H * scale))
+					Root.Position = UDim2.new(0, nx, 0, ny)
+				end
+			end
+		end))
+		track(UIS.InputEnded:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+				if dragging then
+					justDragged = moved
+					if moved then saveWin() end
+				end
+				dragging, moved = false, false
+			end
+		end))
+	end
+
+	-- 独立浮动控件拖拽（用于最小化后的 F 圆钮：可拖、轻点还原）
+	local function makeFloatDrag(btn, onTap)
+		local dragging, moved, startInput, startPos = false, false, nil, nil
+		track(btn.InputBegan:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+				dragging, moved = true, false
+				startInput = Vector2.new(input.Position.X, input.Position.Y)
+				startPos = btn.Position
+			end
+		end))
+		track(UIS.InputChanged:Connect(function(input)
+			if not dragging then return end
+			if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+				local d = Vector2.new(input.Position.X, input.Position.Y) - startInput
+				if not moved and d.Magnitude > 4 then moved = true end
+				if moved then
+					local vp = viewport()
+					local nx = math.clamp(startPos.X.Offset + d.X, 0, math.max(0, vp.X - btn.AbsoluteSize.X))
+					local ny = math.clamp(startPos.Y.Offset + d.Y, 0, math.max(0, vp.Y - btn.AbsoluteSize.Y))
+					btn.Position = UDim2.new(0, nx, 0, ny)
+				end
+			end
+		end))
+		track(UIS.InputEnded:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+				if dragging then
+					if moved then
+						local vp = viewport()
+						Saved.mini = { fx = btn.Position.X.Offset / vp.X, fy = btn.Position.Y.Offset / vp.Y }
+					elseif onTap then
+						onTap()
+					end
+				end
+				dragging, moved = false, false
+			end
+		end))
+	end
+	local TitleDrag = new("TextButton", { Parent = Win, Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, -110, 0, 42), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 7 })
+	local titleLbl = new("TextLabel", { Parent = Win, Position = UDim2.fromOffset(18, 3), Size = UDim2.new(1, -140, 0, 22), BackgroundTransparency = 1, Font = GB, Text = Config.Brand, TextSize = 16, TextColor3 = Theme.text, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 6 })
+	local titleSub = new("TextLabel", { Parent = Win, Position = UDim2.fromOffset(19, 25), Size = UDim2.new(1, -140, 0, 12), BackgroundTransparency = 1, Font = GF, Text = Config.Version, TextSize = 10, TextColor3 = Theme.sub, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 6 })
+	makeDraggable(TitleDrag)
+	makeDraggable(pillBtn)
+
+	-- ===== 右上控制按钮 =====
+	local function ctrlButton(glyph, xoff, cb)
+		local b = new("TextButton", { Parent = Win, Size = UDim2.fromOffset(26, 26), Position = UDim2.new(1, xoff, 0, 9), BackgroundColor3 = Theme.card, Text = glyph, Font = GB, TextSize = 15, TextColor3 = Theme.sub, AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 12 })
+		corner(b, 13); stroke(b, Theme.stroke)
+		pressable(b)
+		track(b.MouseEnter:Connect(function() tw(b, 0.12, { BackgroundColor3 = Theme.cardHi }) end))
+		track(b.MouseLeave:Connect(function() tw(b, 0.12, { BackgroundColor3 = Theme.card }) end))
+		track(b.MouseButton1Click:Connect(cb))
+		return b
+	end
+
+	-- ===== 侧边栏 =====
+	local Sidebar = new("Frame", { Parent = Inner, Position = UDim2.fromOffset(8, 8), Size = UDim2.new(0, 200, 1, -16), BackgroundColor3 = Theme.panel, BorderSizePixel = 0, ZIndex = 2 })
+	corner(Sidebar, 14)
+	pad(Sidebar, 10, 10, 10, 10)
+
+	-- 搜索框
+	local search = new("Frame", { Parent = Sidebar, Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, 0, 0, 38), BackgroundColor3 = Theme.card, BorderSizePixel = 0, ZIndex = 3 })
+	corner(search, 12)
+	local mg = magnifier(search, 16, Theme.sub); mg.Position = UDim2.fromOffset(12, 11)
+	local searchBox = new("TextBox", { Parent = search, Position = UDim2.fromOffset(38, 0), Size = UDim2.new(1, -74, 1, 0), BackgroundTransparency = 1, Font = GM, Text = "", PlaceholderText = "Search", PlaceholderColor3 = Theme.sub, TextColor3 = Theme.text, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left, ClearTextOnFocus = false, ZIndex = 4 })
+	local clearBtn = new("TextButton", { Parent = search, Size = UDim2.fromOffset(24, 24), Position = UDim2.new(1, -30, 0.5, -12), BackgroundTransparency = 1, Text = "×", Font = GB, TextSize = 16, TextColor3 = Theme.sub, AutoButtonColor = false, Visible = false, ZIndex = 4 })
+	pressable(clearBtn, 0.85)
+
+	-- 用户卡片
+	local profile = new("Frame", { Parent = Sidebar, Position = UDim2.fromOffset(0, 46), Size = UDim2.new(1, 0, 0, 52), BackgroundTransparency = 1, ZIndex = 3 })
+	local avFrame = new("Frame", { Parent = profile, Position = UDim2.fromOffset(0, 4), Size = UDim2.fromOffset(44, 44), BackgroundColor3 = Theme.card, ClipsDescendants = true, BorderSizePixel = 0 })
+	corner(avFrame, UDim.new(1, 0)); stroke(avFrame, Theme.stroke)
+	new("ImageLabel", { Parent = avFrame, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Image = "rbxthumb://type=AvatarHeadShot&id=" .. LP.UserId .. "&w=150&h=150" })
+	new("TextLabel", { Parent = profile, BackgroundTransparency = 1, Position = UDim2.fromOffset(54, 8), Size = UDim2.new(1, -54, 0, 18), Font = GB, Text = Config.Username, TextSize = 16, TextColor3 = Theme.text, TextXAlignment = Enum.TextXAlignment.Left })
+	new("TextLabel", { Parent = profile, BackgroundTransparency = 1, Position = UDim2.fromOffset(54, 27), Size = UDim2.new(1, -54, 0, 16), Font = GF, Text = Config.Version, TextSize = 12, TextColor3 = Theme.sub, TextXAlignment = Enum.TextXAlignment.Left })
+
+	-- 导航滚动容器
+	local NavScroll = new("ScrollingFrame", { Parent = Sidebar, Position = UDim2.fromOffset(0, 106), Size = UDim2.new(1, 0, 1, -106), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3, ScrollBarImageColor3 = Theme.stroke, CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y, ZIndex = 3 })
+	local navLayout = new("UIListLayout", { Parent = NavScroll, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder })
+
+	-- 内容区
+	local Content = new("Frame", { Parent = Inner, Position = UDim2.fromOffset(216, 8), Size = UDim2.new(1, -224, 1, -16), BackgroundTransparency = 1, ClipsDescendants = true, ZIndex = 2 })
+	corner(Content, 14)
+
+	local STYLE = {
+		home   = { Color3.fromRGB(56, 140, 255), Color3.fromRGB(96, 190, 255) },
+		swords = { Color3.fromRGB(255, 64, 110), Color3.fromRGB(255, 120, 90) },
+		move   = { Color3.fromRGB(40, 200, 120), Color3.fromRGB(80, 225, 160) },
+		build  = { Color3.fromRGB(150, 90, 255), Color3.fromRGB(195, 120, 255) },
+		code   = { Color3.fromRGB(230, 70, 160), Color3.fromRGB(255, 110, 190) },
+	}
+
+	local navItems, pages, pageByName, orders = {}, {}, {}, {}
+	local selected = 0
+	local function order(page)
+		orders[page] = (orders[page] or 0) + 1
+		return orders[page]
+	end
+	local function makePage()
+		local page = new("ScrollingFrame", { Parent = Content, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3, ScrollBarImageColor3 = Theme.stroke, CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y, Visible = false, ZIndex = 3 })
+		new("UIListLayout", { Parent = page, Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder })
+		new("UIPadding", { Parent = page, PaddingTop = UDim.new(0, 6), PaddingRight = UDim.new(0, 6), PaddingBottom = UDim.new(0, 20), PaddingLeft = UDim.new(0, 2) })
+		new("UIScale", { Parent = page, Scale = 1 })
+		return page
+	end
+	local function selectTab(i)
+		for idx, p in ipairs(pages) do p.Visible = (idx == i) end
+		local p = pages[i]
+		if p then
+			local s = p:FindFirstChildOfClass("UIScale")
+			if s then s.Scale = 0.98; tw(s, 0.15, { Scale = 1 }) end
+		end
+		for idx, it in ipairs(navItems) do
+			tw(it.frame, 0.14, { BackgroundTransparency = (idx == i) and 0 or 1 })
+		end
+		selected = i
+	end
+	local function makeTileIcon(tile, name, iconKind)
+		local iconCfg = (Config.Icons and Config.Icons[name]) or nil
+		if iconCfg == "letter" or iconKind == "letter" then
+			new("TextLabel", { Parent = tile, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Font = GB, Text = string.sub(name, 1, 1), TextSize = 15, TextColor3 = Color3.new(1, 1, 1) })
+		elseif iconCfg ~= nil then
+			local src = tostring(iconCfg)
+			if not src:find("^rbx") then src = "rbxassetid://" .. src end
+			new("ImageLabel", { Parent = tile, Size = UDim2.fromOffset(20, 20), Position = UDim2.new(0.5, 0, 0.5, 0), AnchorPoint = Vector2.new(0.5, 0.5), BackgroundTransparency = 1, Image = src, ImageColor3 = Color3.new(1, 1, 1) })
+		else
+			drawIcon(tile, iconKind, Color3.new(1, 1, 1))
+		end
+	end
+	local function makeNavItem(name, iconKind, c1, c2)
+		local idx = #navItems + 1
+		local item = new("TextButton", { Parent = NavScroll, Size = UDim2.new(1, -4, 0, 42), BackgroundColor3 = Theme.sel, BackgroundTransparency = 1, Text = "", AutoButtonColor = false, LayoutOrder = idx, ZIndex = 4 })
+		corner(item, 12)
+		local tile = new("Frame", { Parent = item, Position = UDim2.fromOffset(8, 6), Size = UDim2.fromOffset(30, 30), BackgroundColor3 = c1 or Theme.accent, ClipsDescendants = true, BorderSizePixel = 0 })
+		corner(tile, 9); grad(tile, c1 or Theme.accent, c2 or Theme.accent, 90)
+		makeTileIcon(tile, name, iconKind)
+		new("TextLabel", { Parent = item, BackgroundTransparency = 1, Position = UDim2.fromOffset(48, 0), Size = UDim2.new(1, -56, 1, 0), Font = GM, Text = name, TextSize = 15, TextColor3 = Theme.text, TextXAlignment = Enum.TextXAlignment.Left })
+		local tileScale = new("UIScale", { Parent = tile, Scale = 1 })
+		track(item.MouseEnter:Connect(function() tw(tileScale, 0.15, { Scale = 1.12 }); if selected ~= idx then tw(item, 0.12, { BackgroundTransparency = 0.82 }) end end))
+		track(item.MouseLeave:Connect(function() tw(tileScale, 0.15, { Scale = 1 }); if selected ~= idx then tw(item, 0.12, { BackgroundTransparency = 1 }) end end))
+		track(item.MouseButton1Click:Connect(function() selectTab(idx) end))
+		navItems[idx] = { frame = item, name = name }
+		pages[idx] = makePage()
+		pageByName[name] = pages[idx]
+		return idx
+	end
+
+	-- 标签页不写死，全部由配置通过 api.AddTab 创建（见下方 addTab）
+
+	-- ===== 页面组件 API：按钮 / 开关 / 滑块 / 下拉 / 输入框 / 文本 / 分组 =====
+	local function addSection(name, text)
+		local page = pageByName[name]; if not page then return end
+		local f = new("Frame", { Parent = page, Size = UDim2.new(1, -4, 0, 18), BackgroundTransparency = 1, LayoutOrder = order(page) })
+		new("TextLabel", { Parent = f, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, 0), Font = GB, Text = text, TextSize = 12, TextColor3 = Theme.sub, TextXAlignment = Enum.TextXAlignment.Left })
+		return f
+	end
+	local function addLabel(name, text)
+		local page = pageByName[name]; if not page then return end
+		local row = new("Frame", { Parent = page, Size = UDim2.new(1, -4, 0, 32), BackgroundColor3 = Theme.card, BorderSizePixel = 0, LayoutOrder = order(page) }); corner(row, 8)
+		new("TextLabel", { Parent = row, BackgroundTransparency = 1, Position = UDim2.fromOffset(10, 0), Size = UDim2.new(1, -20, 1, 0), Font = GM, Text = text, TextSize = 13, TextColor3 = Theme.text, TextXAlignment = Enum.TextXAlignment.Left })
+		return row
+	end
+	local function addButton(name, text, cb)
+		local page = pageByName[name]; if not page then return end
+		local row = new("TextButton", { Parent = page, Size = UDim2.new(1, -4, 0, 36), BackgroundColor3 = Theme.card, BorderSizePixel = 0, Text = "", AutoButtonColor = false, LayoutOrder = order(page) }); corner(row, 8)
+		pressable(row)
+		new("TextLabel", { Parent = row, BackgroundTransparency = 1, Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -24, 1, 0), Font = GM, Text = text, TextSize = 13, TextColor3 = Theme.text, TextXAlignment = Enum.TextXAlignment.Left })
+		track(row.MouseButton1Click:Connect(function() if cb then task.spawn(cb) end end))
+		return row
+	end
+	local function addToggle(name, text, default, cb)
+		local page = pageByName[name]; if not page then return end
+		local row = new("Frame", { Parent = page, Size = UDim2.new(1, -4, 0, 36), BackgroundColor3 = Theme.card, BorderSizePixel = 0, LayoutOrder = order(page) }); corner(row, 8)
+		new("TextLabel", { Parent = row, BackgroundTransparency = 1, Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -70, 1, 0), Font = GM, Text = text, TextSize = 13, TextColor3 = Theme.text, TextXAlignment = Enum.TextXAlignment.Left })
+		local sw = new("Frame", { Parent = row, Size = UDim2.fromOffset(38, 20), Position = UDim2.new(1, -48, 0.5, -10), BackgroundColor3 = (default and Theme.accent or Theme.bezel), BorderSizePixel = 0 }); corner(sw, 10)
+		local knob = new("Frame", { Parent = sw, Size = UDim2.fromOffset(16, 16), Position = UDim2.new(0, 2, 0.5, -8), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0 }); corner(knob, UDim.new(1, 0))
+		local state = default and true or false
+		local function render(anim)
+			local goal = state and UDim2.new(0, 20, 0.5, -8) or UDim2.new(0, 2, 0.5, -8)
+			local info = TweenInfo.new(anim and 0.16 or 0, Enum.EasingStyle.Quad)
+			Tween:Create(knob, info, { Position = goal }):Play(); Tween:Create(sw, info, { BackgroundColor3 = state and Theme.accent or Theme.bezel }):Play()
+		end
+		render(false)
+		local hit = new("TextButton", { Parent = row, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "" })
+		track(hit.MouseButton1Click:Connect(function() state = not state; render(true); if cb then cb(state) end end))
+		return { Set = function(v) state = v; render(true) end, Get = function() return state end }
+	end
+	local function addSlider(name, text, minv, maxv, default, cb)
+		local page = pageByName[name]; if not page then return end
+		local row = new("Frame", { Parent = page, Size = UDim2.new(1, -4, 0, 48), BackgroundColor3 = Theme.card, BorderSizePixel = 0, LayoutOrder = order(page) }); corner(row, 8)
+		new("TextLabel", { Parent = row, BackgroundTransparency = 1, Position = UDim2.fromOffset(12, 6), Size = UDim2.new(1, -90, 0, 16), Font = GM, Text = text, TextSize = 13, TextColor3 = Theme.text, TextXAlignment = Enum.TextXAlignment.Left })
+		local val = new("TextLabel", { Parent = row, BackgroundTransparency = 1, Position = UDim2.new(1, -78, 0, 6), Size = UDim2.new(0, 66, 0, 16), Font = GM, Text = string.format("%.2f", default), TextSize = 13, TextColor3 = Theme.sub, TextXAlignment = Enum.TextXAlignment.Right })
+		local tr = new("Frame", { Parent = row, Size = UDim2.new(1, -24, 0, 5), Position = UDim2.new(0, 12, 1, -16), BackgroundColor3 = Theme.bezel, BorderSizePixel = 0, Active = true }); corner(tr, 3)
+		local fill = new("Frame", { Parent = tr, Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = Theme.accent, BorderSizePixel = 0 }); corner(fill, 3)
+		local v0 = default
+		local function setV(v, fire)
+			v0 = math.clamp(v, minv, maxv)
+			fill.Size = UDim2.new((v0 - minv) / (maxv - minv), 0, 1, 0)
+			val.Text = string.format("%.2f", v0)
+			if fire and cb then cb(v0) end
+		end
+		setV(default, false)
+		local sliding = false
+		local function fromX(px) local a = math.clamp((px - tr.AbsolutePosition.X) / math.max(1, tr.AbsoluteSize.X), 0, 1); setV(minv + a * (maxv - minv), true) end
+		track(tr.InputBegan:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then sliding = true; fromX(i.Position.X) end end))
+		track(UIS.InputChanged:Connect(function(i) if sliding and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then fromX(i.Position.X) end end))
+		track(UIS.InputEnded:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then sliding = false end end))
+		return { Set = function(v) setV(v, true) end, Get = function() return v0 end }
+	end
+	local function addDropdown(name, text, options, default, cb)
+		local page = pageByName[name]; if not page then return end
+		options = options or {}
+		local row = new("Frame", { Parent = page, Size = UDim2.new(1, -4, 0, 36), BackgroundColor3 = Theme.card, BorderSizePixel = 0, ClipsDescendants = true, LayoutOrder = order(page) }); corner(row, 8)
+		local head = new("TextButton", { Parent = row, Size = UDim2.new(1, 0, 0, 36), BackgroundTransparency = 1, Text = "", AutoButtonColor = false })
+		new("TextLabel", { Parent = row, BackgroundTransparency = 1, Position = UDim2.fromOffset(12, 0), Size = UDim2.new(0.55, -12, 0, 36), Font = GM, Text = text, TextSize = 13, TextColor3 = Theme.text, TextXAlignment = Enum.TextXAlignment.Left })
+		local cur = default or options[1]
+		local curLbl = new("TextLabel", { Parent = row, BackgroundTransparency = 1, Position = UDim2.new(0.55, 0, 0, 0), Size = UDim2.new(0.45, -30, 0, 36), Font = GM, Text = tostring(cur), TextSize = 13, TextColor3 = Theme.sub, TextXAlignment = Enum.TextXAlignment.Right })
+		new("TextLabel", { Parent = row, BackgroundTransparency = 1, Position = UDim2.new(1, -26, 0, 0), Size = UDim2.new(0, 18, 0, 36), Font = GM, Text = "v", TextSize = 12, TextColor3 = Theme.sub })
+		local holder = new("Frame", { Parent = row, Position = UDim2.fromOffset(6, 36), Size = UDim2.new(1, -12, 0, 0), BackgroundTransparency = 1 })
+		new("UIListLayout", { Parent = holder, Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder })
+		for _, opt in ipairs(options) do
+			local ob = new("TextButton", { Parent = holder, Size = UDim2.new(1, 0, 0, 26), BackgroundColor3 = Theme.cardHi, Text = tostring(opt), Font = GM, TextSize = 12, TextColor3 = Theme.text, AutoButtonColor = false, BorderSizePixel = 0 }); corner(ob, 6)
+			track(ob.MouseButton1Click:Connect(function()
+				cur = opt; curLbl.Text = tostring(opt)
+				Tween:Create(row, TweenInfo.new(0.18), { Size = UDim2.new(1, -4, 0, 36) }):Play()
+				if cb then cb(opt) end
+			end))
+		end
+		local expanded = false
+		track(head.MouseButton1Click:Connect(function()
+			expanded = not expanded
+			local h = expanded and (42 + #options * 30) or 36
+			Tween:Create(row, TweenInfo.new(0.18), { Size = UDim2.new(1, -4, 0, h) }):Play()
+		end))
+		return { Set = function(v) cur = v; curLbl.Text = tostring(v) end, Get = function() return cur end }
+	end
+	local function addTextBox(name, placeholder, default, cb)
+		local page = pageByName[name]; if not page then return end
+		local row = new("Frame", { Parent = page, Size = UDim2.new(1, -4, 0, 40), BackgroundColor3 = Theme.card, BorderSizePixel = 0, LayoutOrder = order(page) }); corner(row, 8)
+		local box = new("TextBox", { Parent = row, Position = UDim2.fromOffset(8, 7), Size = UDim2.new(1, -16, 0, 26), BackgroundColor3 = Theme.bezel, BorderSizePixel = 0, Font = GM, Text = default or "", PlaceholderText = placeholder or "", PlaceholderColor3 = Theme.sub, TextColor3 = Theme.text, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left, ClearTextOnFocus = false }); corner(box, 6)
+		new("UIPadding", { Parent = box, PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) })
+		track(box.FocusLost:Connect(function(enter) if cb then cb(box.Text, enter) end end))
+		return { Set = function(v) box.Text = v end, Get = function() return box.Text end }
+	end
+	local function addTab(name, iconKind, c1, c2)
+		if pageByName[name] then return name end
+		local st = STYLE[iconKind]
+		makeNavItem(name, iconKind or "letter", c1 or (st and st[1]) or Theme.accent, c2 or (st and st[2]) or Theme.accent)
+		selectTab(#pages)
+		return name
+	end
+
+	-- 搜索过滤 + 清空
+	local function applyFilter()
+		local q = string.lower(searchBox.Text)
+		for _, it in ipairs(navItems) do
+			local show = (q == "") or (string.find(string.lower(it.name), q, 1, true) ~= nil)
+			it.frame.Visible = show
+		end
+		clearBtn.Visible = (#searchBox.Text > 0)
+	end
+	track(searchBox:GetPropertyChangedSignal("Text"):Connect(applyFilter))
+	track(clearBtn.MouseButton1Click:Connect(function() searchBox.Text = ""; applyFilter() end))
+
+	-- ===== 飘落特效（雪花 / 樱花） =====
+	local RunService = game:GetService("RunService")
+	local EffectLayer = new("Frame", { Parent = Win, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ClipsDescendants = true, ZIndex = 55 })
+	local particles = {}
+	local rng = Random.new()
+	local effectConn
+	local function stopEffect()
+		for _, p in ipairs(particles) do pcall(function() p.obj:Destroy() end) end
+		particles = {}
+		if effectConn then pcall(function() effectConn:Disconnect() end); effectConn = nil end
+	end
+	local function startEffect(kind)
+		stopEffect()
+		if not Config.EffectOn or kind == "none" or kind == nil then return end
+		local W, H = DESIGN_W, DESIGN_H
+		for i = 1, 46 do
+			local obj
+			if kind == "snow" then
+				local s = rng:NextNumber(3, 6)
+				obj = new("Frame", { Parent = EffectLayer, Size = UDim2.fromOffset(s, s), AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = rng:NextNumber(0.2, 0.55), BorderSizePixel = 0, ZIndex = 55 })
+				corner(obj, UDim.new(1, 0))
+			else -- sakura
+				obj = new("Frame", { Parent = EffectLayer, Size = UDim2.fromOffset(rng:NextNumber(6, 9), rng:NextNumber(4, 6)), AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = Color3.fromRGB(255, 168, 200), BackgroundTransparency = rng:NextNumber(0.1, 0.4), BorderSizePixel = 0, Rotation = rng:NextNumber(0, 360), ZIndex = 55 })
+				corner(obj, UDim.new(1, 0))
+			end
+			particles[#particles + 1] = {
+				obj = obj, kind = kind,
+				x = rng:NextNumber(0, W), y = rng:NextNumber(-H, H),
+				speed = kind == "snow" and rng:NextNumber(22, 58) or rng:NextNumber(34, 78),
+				sway = rng:NextNumber(0, math.pi * 2), swaySpeed = rng:NextNumber(0.6, 1.8),
+				swayAmp = kind == "snow" and rng:NextNumber(6, 16) or rng:NextNumber(20, 42),
+				spin = rng:NextNumber(-70, 70),
+			}
+		end
+		effectConn = RunService.RenderStepped:Connect(function(dt)
+			for _, p in ipairs(particles) do
+				p.y = p.y + p.speed * dt
+				p.sway = p.sway + p.swaySpeed * dt
+				if p.y > H + 12 then p.y = -12; p.x = rng:NextNumber(0, W) end
+				p.obj.Position = UDim2.fromOffset(p.x + math.sin(p.sway) * p.swayAmp, p.y)
+				if p.kind == "sakura" then p.obj.Rotation = (p.obj.Rotation + p.spin * dt) % 360 end
+			end
+		end)
+		conns[#conns + 1] = effectConn
+	end
+	local function setEffect(kind)
+		Config.EffectOn = (kind ~= "none")
+		Config.Effect = kind
+		if Config.EffectOn then startEffect(kind) else stopEffect() end
+	end
+
+	-- ===== 设置面板 =====
+	local Settings = new("Frame", { Parent = Win, Size = UDim2.fromOffset(300, 360), Position = UDim2.new(0.5, 0, 0.5, 0), AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = Theme.window, BorderSizePixel = 0, Visible = false, ZIndex = 60 })
+	corner(Settings, 14); stroke(Settings, Theme.stroke)
+	new("TextLabel", { Parent = Settings, BackgroundTransparency = 1, Position = UDim2.fromOffset(16, 10), Size = UDim2.new(1, -80, 0, 22), Font = GB, Text = "设置", TextSize = 16, TextColor3 = Theme.text, TextXAlignment = Enum.TextXAlignment.Left })
+	local setClose = new("TextButton", { Parent = Settings, Size = UDim2.fromOffset(26, 26), Position = UDim2.new(1, -34, 0, 10), BackgroundColor3 = Theme.card, Text = "×", Font = GB, TextSize = 15, TextColor3 = Theme.sub, AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 61 })
+	corner(setClose, 13); pressable(setClose)
+	track(setClose.MouseButton1Click:Connect(function() Settings.Visible = false end))
+	local setList = new("ScrollingFrame", { Parent = Settings, Position = UDim2.fromOffset(10, 44), Size = UDim2.new(1, -20, 1, -54), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3, ScrollBarImageColor3 = Theme.stroke, CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y })
+	new("UIListLayout", { Parent = setList, Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder })
+
+	local function makeSwitchRow(label, initial, cb)
+		local row = new("Frame", { Parent = setList, Size = UDim2.new(1, -6, 0, 34), BackgroundColor3 = Theme.card, BorderSizePixel = 0 })
+		corner(row, 8)
+		new("TextLabel", { Parent = row, BackgroundTransparency = 1, Position = UDim2.fromOffset(10, 0), Size = UDim2.new(1, -70, 1, 0), Font = GM, Text = label, TextSize = 13, TextColor3 = Theme.text, TextXAlignment = Enum.TextXAlignment.Left })
+		local sw = new("Frame", { Parent = row, Size = UDim2.fromOffset(38, 20), Position = UDim2.new(1, -48, 0.5, -10), BackgroundColor3 = (initial and Theme.accent or Theme.bezel), BorderSizePixel = 0 })
+		corner(sw, 10)
+		local knob = new("Frame", { Parent = sw, Size = UDim2.fromOffset(16, 16), Position = UDim2.new(0, 2, 0.5, -8), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0 })
+		corner(knob, UDim.new(1, 0))
+		local state = initial and true or false
+		local function render(anim)
+			local goal = state and UDim2.new(0, 20, 0.5, -8) or UDim2.new(0, 2, 0.5, -8)
+			local info = TweenInfo.new(anim and 0.16 or 0, Enum.EasingStyle.Quad)
+			Tween:Create(knob, info, { Position = goal }):Play()
+			Tween:Create(sw, info, { BackgroundColor3 = state and Theme.accent or Theme.bezel }):Play()
+		end
+		render(false)
+		local hit = new("TextButton", { Parent = row, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "" })
+		track(hit.MouseButton1Click:Connect(function() state = not state; render(true); if cb then cb(state) end end))
+		return function(v) state = v; render(true) end
+	end
+	local function makeSliderRow(label, minv, maxv, default, cb)
+		local row = new("Frame", { Parent = setList, Size = UDim2.new(1, -6, 0, 46), BackgroundColor3 = Theme.card, BorderSizePixel = 0 })
+		corner(row, 8)
+		new("TextLabel", { Parent = row, BackgroundTransparency = 1, Position = UDim2.fromOffset(10, 4), Size = UDim2.new(1, -80, 0, 16), Font = GM, Text = label, TextSize = 13, TextColor3 = Theme.text, TextXAlignment = Enum.TextXAlignment.Left })
+		local val = new("TextLabel", { Parent = row, BackgroundTransparency = 1, Position = UDim2.new(1, -70, 0, 4), Size = UDim2.new(0, 60, 0, 16), Font = GM, Text = string.format("%.2f", default), TextSize = 13, TextColor3 = Theme.sub, TextXAlignment = Enum.TextXAlignment.Right })
+		local tr = new("Frame", { Parent = row, Size = UDim2.new(1, -20, 0, 5), Position = UDim2.new(0, 10, 1, -14), BackgroundColor3 = Theme.bezel, BorderSizePixel = 0, Active = true })
+		corner(tr, 3)
+		local fill = new("Frame", { Parent = tr, Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = Theme.accent, BorderSizePixel = 0 })
+		corner(fill, 3)
+		local function setV(v, fire)
+			v = math.clamp(v, minv, maxv)
+			fill.Size = UDim2.new((v - minv) / (maxv - minv), 0, 1, 0)
+			val.Text = string.format("%.2f", v)
+			if fire and cb then cb(v) end
+		end
+		setV(default, false)
+		local sliding = false
+		local function fromX(px)
+			local a = math.clamp((px - tr.AbsolutePosition.X) / math.max(1, tr.AbsoluteSize.X), 0, 1)
+			setV(minv + a * (maxv - minv), true)
+		end
+		track(tr.InputBegan:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then sliding = true; fromX(i.Position.X) end end))
+		track(UIS.InputChanged:Connect(function(i) if sliding and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then fromX(i.Position.X) end end))
+		track(UIS.InputEnded:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then sliding = false end end))
+	end
+
+	makeSwitchRow("锁定位置", Config.Locked, function(v) Config.Locked = v end)
+	makeSliderRow("不透明度", 0.3, 1, Config.Opacity, function(v) Config.Opacity = v; OpacityLayer.GroupTransparency = 1 - v end)
+	makeSliderRow("拖拽灵敏度", 0.5, 1.6, Config.Sensitivity, function(v) Config.Sensitivity = v end)
+	makeSwitchRow("深色主题", Config.Theme == "dark", function(v) setTheme(v and "dark" or "light") end)
+
+	-- 飘落特效开关 + 风格切换
+	makeSwitchRow("飘落特效", Config.EffectOn, function(v)
+		Config.EffectOn = v
+		if v then startEffect(Config.Effect) else stopEffect() end
+	end)
+	local effectRow = new("TextButton", { Parent = setList, Size = UDim2.new(1, -6, 0, 34), BackgroundColor3 = Theme.card, Text = "", AutoButtonColor = false, BorderSizePixel = 0 })
+	corner(effectRow, 8); pressable(effectRow)
+	local effectLbl = new("TextLabel", { Parent = effectRow, BackgroundTransparency = 1, Position = UDim2.fromOffset(10, 0), Size = UDim2.new(1, -20, 1, 0), Font = GM, Text = "", TextSize = 13, TextColor3 = Theme.text, TextXAlignment = Enum.TextXAlignment.Left })
+	local function refreshEffectLbl() effectLbl.Text = "风格：" .. (Config.Effect == "sakura" and "樱花" or "雪花") .. "（点击切换）" end
+	refreshEffectLbl()
+	track(effectRow.MouseButton1Click:Connect(function()
+		Config.Effect = (Config.Effect == "sakura") and "snow" or "sakura"
+		if Config.EffectOn then startEffect(Config.Effect) end
+		refreshEffectLbl()
+	end))
+
+	-- 重置位置按钮
+	local resetRow = new("TextButton", { Parent = setList, Size = UDim2.new(1, -6, 0, 34), BackgroundColor3 = Theme.card, Text = "重置位置", Font = GM, TextSize = 13, TextColor3 = Theme.text, AutoButtonColor = false, BorderSizePixel = 0 })
+	corner(resetRow, 8); pressable(resetRow)
+	track(resetRow.MouseButton1Click:Connect(function() Saved.win = nil; centerRoot() end))
+	new("TextLabel", { Parent = Settings, BackgroundTransparency = 1, Position = UDim2.new(0, 16, 1, -24), Size = UDim2.new(1, -32, 0, 16), Font = GF, Text = "快捷键 " .. Config.ToggleKey.Name .. " 显示/隐藏", TextSize = 11, TextColor3 = Theme.sub, TextXAlignment = Enum.TextXAlignment.Left })
+
+	-- ===== 角落还原按钮 =====
+	local _mvp = viewport()
+	local function miniPos()
+		if Saved.mini then
+			local vp = viewport()
+			return UDim2.new(0, math.clamp(Saved.mini.fx * vp.X, 0, math.max(0, vp.X - 54)), 0, math.clamp(Saved.mini.fy * vp.Y, 0, math.max(0, vp.Y - 54)))
+		end
+		return UDim2.new(0, math.max(0, (_mvp.X - 54) / 2), 0, 20)
+	end
+	local Mini = new("TextButton", { Parent = Screen, Size = UDim2.fromOffset(54, 54), Position = miniPos(), AnchorPoint = Vector2.new(0, 0), BackgroundColor3 = Theme.window, Text = "", AutoButtonColor = false, BorderSizePixel = 0, Visible = false, ZIndex = 50 })
+	corner(Mini, UDim.new(1, 0)); stroke(Mini, Theme.stroke)
+	grad(Mini, Theme.cardHi, Theme.bezel, 90)
+	local miniText = new("TextLabel", { Parent = Mini, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Font = GB, Text = string.sub(Config.Brand, 1, 1), TextSize = 24, TextColor3 = Color3.new(1, 1, 1) })
+	grad(miniText, Color3.fromRGB(120, 200, 255), Color3.fromRGB(255, 120, 180), 0)
+	pressable(Mini)
+
+	-- ===== 最小化 / 还原 / 关闭 =====
+	local function minimizeUI()
+		if not Root.Visible then return end
+		tw(Root, 0.18, { GroupTransparency = 1 })
+		tw(winScale, 0.18, { Scale = scale * 0.9 })
+		task.delay(0.18, function()
+			pcall(function()
+				Root.Visible = false
+				Mini.Visible = true
+			end)
+		end)
+	end
+	local function restoreUI()
+		Mini.Visible = false
+		Root.Visible = true
+		Root.GroupTransparency = 1
+		winScale.Scale = scale * 0.9
+		tw(Root, 0.24, { GroupTransparency = 0 })
+		tw(winScale, 0.24, { Scale = scale }, Enum.EasingStyle.Back)
+	end
+	local function destroy()
+		for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
+		conns = {}
+		if Screen then Screen:Destroy() end
+	end
+	local function closeUI()
+		tw(Root, 0.2, { GroupTransparency = 1 })
+		tw(winScale, 0.2, { Scale = scale * 0.9 })
+		task.delay(0.2, function() pcall(destroy) end)
+	end
+	local function toggleAll()
+		if Root.Visible then minimizeUI() else restoreUI() end
+	end
+	local function resetPos() Saved.win = nil; centerRoot() end
+
+	ctrlButton("...", -102, function() Settings.Visible = not Settings.Visible end)
+	ctrlButton("–", -70, minimizeUI)
+	ctrlButton("×", -38, closeUI)
+	pressable(pillBtn, 0.96)
+	track(pillBtn.MouseButton1Click:Connect(function()
+		if justDragged then justDragged = false; return end
+		minimizeUI()
+	end))
+	makeFloatDrag(Mini, restoreUI)
+
+	-- 快捷键显示/隐藏
+	track(UIS.InputBegan:Connect(function(input, gp)
+		if gp then return end
+		if input.KeyCode == Config.ToggleKey then toggleAll() end
+	end))
+
+	-- 入场动画
+	task.defer(function()
+		Root.Visible = true
+		Root.GroupTransparency = 1
+		winScale.Scale = scale * 0.9
+		tw(Root, 0.3, { GroupTransparency = 0 })
+		tw(winScale, 0.3, { Scale = scale }, Enum.EasingStyle.Back)
+	end)
+
+	if Config.EffectOn and Config.Effect ~= "none" then startEffect(Config.Effect) end
+
+	-- 若配置里一个标签都没加，延迟补一个默认“主页”，避免侧栏全空
+	task.defer(function()
+		if #navItems == 0 then addTab("主页", "home") end
+	end)
+
+	return {
+		destroy = destroy, toggle = toggleAll, reset = resetPos, restore = restoreUI,
+		-- 页面组件（tabName 为标签名，如 "主页"）
+		AddTab = addTab,
+		AddSection = addSection,
+		AddLabel = addLabel,
+		AddButton = addButton,
+		AddToggle = addToggle,
+		AddSlider = addSlider,
+		AddDropdown = addDropdown,
+		AddTextBox = addTextBox,
+		SelectTab = function(name) for i, it in ipairs(navItems) do if it.name == name then selectTab(i); break end end end,
+	}
+end
+
+UI = build()
+_G.__FantasyUI = {
+	Destroy = function() if UI then UI.destroy() end end,
+	Toggle = function() if UI then UI.toggle() end end,
+	Reset = function() if UI then UI.reset() end end,
+	SetTheme = function(name) setTheme(name) end,
+}
+return _G.__FantasyUI
