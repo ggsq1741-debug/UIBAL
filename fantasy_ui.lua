@@ -5,6 +5,7 @@ local Players = game:GetService("Players")
 local UIS     = game:GetService("UserInputService")
 local Tween   = game:GetService("TweenService")
 local LP      = Players.LocalPlayer
+_G.BAL_VERSION = 2
 
 -- ===== 主题配置表 =====
 local THEMES = {
@@ -720,14 +721,8 @@ function build()
 
 	if Config.EffectOn and Config.Effect ~= "none" then startEffect(Config.Effect) end
 
-	-- 若配置里一个标签都没加，延迟补一个默认“主页”，避免侧栏全空
-	task.defer(function()
-		if #navItems == 0 then addTab("主页", "home") end
-	end)
-
-	return {
+	local api = {
 		destroy = destroy, toggle = toggleAll, reset = resetPos, restore = restoreUI,
-		-- 页面组件（tabName 为标签名，如 "主页"）
 		AddTab = addTab,
 		AddSection = addSection,
 		AddLabel = addLabel,
@@ -737,7 +732,17 @@ function build()
 		AddDropdown = addDropdown,
 		AddTextBox = addTextBox,
 		SelectTab = function(name) for i, it in ipairs(navItems) do if it.name == name then selectTab(i); break end end end,
+		SetTheme = setTheme,
 	}
+	-- 若配置提供了构建函数（_G.FantasyUI_Build），每次 build/换主题都会调用它重建标签与内容
+	if type(_G.FantasyUI_Build) == "function" then pcall(_G.FantasyUI_Build, api) end
+
+	-- 若配置里一个标签都没加，延迟补一个默认“主页”，避免侧栏全空
+	task.defer(function()
+		if #navItems == 0 then addTab("主页", "home") end
+	end)
+
+	return api
 end
 
 UI = build()
